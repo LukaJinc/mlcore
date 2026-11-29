@@ -20,6 +20,6 @@ build/
 .claude/settings.local.json
 
 # run outputs
-wandb/
-artifacts/
-checkpoints/
+/wandb/
+/artifacts/
+/checkpoints/
