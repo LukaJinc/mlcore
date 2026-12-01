@@ -87,3 +87,19 @@ def test_misuse_raises_clear_errors(task: XGBoostTask) -> None:
         short.close()
     with pytest.raises(XGBoostError, match="predict before"):
         XGBoostTask({}, seed=0).eval_step((x, y))
+
+
+def test_pos_weight_changes_the_fit_and_reports_a_weighted_loss() -> None:
+    x, y = matrix(200, 0)
+    plain = XGBoostTask({"max_depth": 3}, seed=0)
+    weighted = XGBoostTask({"max_depth": 3}, seed=0, pos_weight=5.0)
+    try:
+        for t in (plain, weighted):
+            for _ in range(3):
+                t.step((x, y))
+        a, b = plain.eval_step((x, y)), weighted.eval_step((x, y))
+        assert a["loss"] != b["loss"] and np.isfinite(b["loss"])
+        assert np.mean(b["scores"]) > np.mean(a["scores"])
+    finally:
+        plain.close()
+        weighted.close()

@@ -1,14 +1,15 @@
 # Status
 
-Last updated: 2026-11-28.
+Last updated: 2026-12-02.
 
 | Area | State |
 |---|---|
 | `core`: registry (rerun-safe, `from_spec`), component, config, context (+`interactive`), task, trainer, metrics, evaluator, checkpoint, stage, featurizer, logging | built, tested |
 | `core`: data (`DatasetBuilder`, `batched`), splits, checks (`overfit_check`), cv (`cross_validate`), interactive (`fit`, `promote_cell`) | built, tested |
-| `mlcore.torch`: device, seeding, serializer, collate, `SupervisedTask` | built, tested |
-| `mlcore.sklearn`: `PartialFitTask` | built, tested |
-| `mlcore.xgboost`: `XGBoostTask` in a persistent worker process | built; tested next to torch + sklearn in one process |
+| `mlcore.torch`: device, seeding, serializer, collate (tuple inputs), `SupervisedTask` (tuple inputs, `pos_weight`) | built, tested |
+| `mlcore.core`: class balance (`resolve_pos_weight`) | built, tested |
+| `mlcore.sklearn`: `PartialFitTask`, `WarmStartBoostingTask`, `SingleFitTask` | built, tested |
+| `mlcore.xgboost`: `XGBoostTask` (+ `pos_weight`) in a persistent worker process | built; tested next to torch + sklearn in one process |
 | `mlcore.wandb`: `WandbLogger`, `init_run`, `log_json_artifact` | built; tested offline only |
 | Example notebooks (`scripts/notebooks/01-04`) + execution test | built, executed by the test suite |
 | Docs: architecture, notebook workflow, 16 component pages, 7 ADRs, drift test | written |

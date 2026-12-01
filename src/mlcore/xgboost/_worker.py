@@ -77,7 +77,9 @@ def _handle(
         state["round"] += 1
         margin = state["booster"].predict(state["dtrain"], output_margin=True)
         y = state["dtrain"].get_label()
-        loss = float(np.mean(np.logaddexp(0.0, margin) - y * margin))
+        weight = state["dtrain"].get_weight()  # empty when unweighted
+        per_example = np.logaddexp(0.0, margin) - y * margin
+        loss = float(np.mean(per_example * weight if weight.size else per_example))
         return {"round": state["round"], "train_loss": loss}, {}
     if cmd == "predict":
         if state["booster"] is None:

@@ -2,6 +2,7 @@
 
 from mlcore.core.checkpoint import Checkpointer, PickleSerializer, Serializer
 from mlcore.core.checks import overfit_check
+from mlcore.core.class_balance import ClassBalanceError, compute_pos_weight, resolve_pos_weight
 from mlcore.core.component import Component, ComponentConfig
 from mlcore.core.config import SelectorConfig, deep_merge, load_config, load_raw_config
 from mlcore.core.context import GitState, RunContext, git_state, seed_python
@@ -46,6 +47,7 @@ __all__ = [
     "CVResult",
     "CheckError",
     "Checkpointer",
+    "ClassBalanceError",
     "Component",
     "ComponentConfig",
     "ConfigError",
@@ -91,6 +93,7 @@ __all__ = [
     "apply_split",
     "assert_disjoint",
     "batched",
+    "compute_pos_weight",
     "configure_logging",
     "cross_validate",
     "deep_merge",
@@ -99,5 +102,6 @@ __all__ = [
     "load_config",
     "load_raw_config",
     "overfit_check",
+    "resolve_pos_weight",
     "seed_python",
 ]

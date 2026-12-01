@@ -102,11 +102,21 @@ class XGBoostTask(Task):
     a changed batch raises. `eval_step` returns raw margins as `scores` (log-odds), so
     `BinaryAccuracy` and other score-based metrics apply. State is the model's JSON bytes.
     Call `close()` (or rely on garbage collection) to stop the worker process.
+
+    `pos_weight` counts positives that many times in the fit and in the reported `loss`
+    (the same weighted BCE as `torch.nn.BCEWithLogitsLoss(pos_weight=...)`).
     """
 
-    def __init__(self, params: dict[str, Any], seed: int, n_rounds: int | None = None) -> None:
+    def __init__(
+        self,
+        params: dict[str, Any],
+        seed: int,
+        n_rounds: int | None = None,
+        pos_weight: float | None = None,
+    ) -> None:
         self._params = {**params, "seed": seed}
         self.n_rounds = n_rounds
+        self.pos_weight = pos_weight
         self._client = WorkerClient()
         self.round = 0
         self._fingerprint: tuple[Any, ...] | None = None
@@ -115,7 +125,10 @@ class XGBoostTask(Task):
         x, y = np.asarray(batch[0], dtype=np.float32), np.asarray(batch[1], dtype=np.float32)
         fingerprint = (x.shape, float(x.sum()), float(y.sum()))
         if self._fingerprint is None:
-            self._client.call("init", {"x": x, "y": y}, params=self._params)
+            arrays: dict[str, Any] = {"x": x, "y": y}
+            if self.pos_weight is not None:
+                arrays["w"] = np.where(y == 1, self.pos_weight, 1.0).astype(np.float32)
+            self._client.call("init", arrays, params=self._params)
             self._fingerprint = fingerprint
         elif fingerprint != self._fingerprint:
             raise XGBoostError("XGBoostTask trains on one full matrix; the batch changed")
@@ -128,7 +141,13 @@ class XGBoostTask(Task):
     def eval_step(self, batch: Any) -> dict[str, Any]:
         x, y = np.asarray(batch[0], dtype=np.float32), np.asarray(batch[1])
         _, arrays = self._client.call("predict", {"x": x})
-        return {"scores": arrays["scores"].tolist(), "labels": y.tolist()}
+        scores = arrays["scores"]
+        w = 1.0 if self.pos_weight is None else self.pos_weight
+        y_f = y.astype(float)
+        loss = float(
+            np.mean(w * y_f * np.logaddexp(0.0, -scores) + (1.0 - y_f) * np.logaddexp(0.0, scores))
+        )
+        return {"scores": scores.tolist(), "labels": y.tolist(), "loss": loss}
 
     def state_dict(self) -> dict[str, Any]:
         if self.round == 0:

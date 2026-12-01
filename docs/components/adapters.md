@@ -10,18 +10,20 @@ Optional, imported only when you need them. Install with the matching extra
 | `resolve_device(spec="auto")` | `auto` → cuda, else mps, else cpu. An explicit device that is unavailable raises `DeviceError` instead of falling back |
 | `seed_everything(seed, deterministic=False)` | seeds python, numpy, torch (CPU and CUDA), exports `PYTHONHASHSEED`; `deterministic=True` also forces deterministic kernels |
 | `TorchSerializer` | `torch.save`; loads with `weights_only=True` |
-| `torch_collate`, `make_collate(x_dtype, y_dtype)` | collate `(x, y)` examples into tensors for `batched(..., collate=...)` |
-| `SupervisedTask(model, optimizer, loss_fn, device)` | batch `(x, y)`; `eval_step` returns per-example `scores`/`labels` and the batch-mean `loss`; `weights()` omits the optimiser |
+| `torch_collate`, `make_collate(x_dtype, y_dtype)` | collate `(x, y)` examples into tensors for `batched(..., collate=...)`. A tuple `x` gives a tuple of tensors, with `x_dtype` one dtype per position, e.g. `(torch.float32, torch.long)` |
+| `SupervisedTask(model, optimizer, loss_fn, device, *, pos_weight=None)` | batch `(x, y)`, where `x` is a tensor or a tuple (the model is called `model(*x)`; every element needs `.to(device)`, so graph batches work). `loss_fn=None` means `BCEWithLogitsLoss`, class-weighted by `pos_weight` (see [class balance](class-balance.md)). `eval_step` returns per-example `scores`/`labels` and the batch-mean `loss`; `weights()` omits the optimiser |
 
 ## `mlcore.sklearn` (extra: `sklearn`)
 
 | Name | Purpose |
 |---|---|
 | `PartialFitTask(estimator, classes)` | batch `(X, y)` numpy arrays; one step is one `partial_fit`. Reports the pre-update batch `error` (absent on the first, unfitted step). State is the pickled estimator, so load trusted checkpoints only |
+| `WarmStartBoostingTask(estimator, pos_weight=None)` | batch is the FULL matrix `(X, y)`, passed every step (a changed batch raises `BoostingError`); one step adds one boosting round (`warm_start`, early stopping off), so N steps equal an N-round fit. For `HistGradientBoostingClassifier`. `eval_step` returns log-odds `scores`, `labels` and the class-weighted `loss`. Pickled state |
+| `SingleFitTask(estimator, pos_weight=None)` | for estimators with no rounds (logistic regression, a decision tree): the first step fits, later steps only re-score, so run it with `max_steps=1`. Scores are `decision_function`, else clipped log-odds of `predict_proba` (finite for pure leaves). Pickled state |
 
 ## `mlcore.xgboost` (extra: `xgboost`)
 
-`XGBoostTask(params, seed, n_rounds=None)`. XGBoost runs in a **persistent worker process**
+`XGBoostTask(params, seed, n_rounds=None, pos_weight=None)`. `pos_weight` upweights positives in the fit and in the reported `loss`. XGBoost runs in a **persistent worker process**
 (`_worker.py`, standard library + numpy + xgboost only, started with `python -I`); the parent
 never imports `xgboost` (see [ADR 0004](../decisions/0004-isolated-xgboost-worker.md)). One
 `step` is one boosting round; the batch is the full training matrix `(X, y)`, passed every step
