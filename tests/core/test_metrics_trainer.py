@@ -105,6 +105,13 @@ def test_trainer_learns_and_writes_named_checkpoints(tmp_path: Path) -> None:
     assert meta["iteration"] == 60 and (fresh.w, fresh.b) == (task.w, task.b)
 
 
+def test_on_eval_hook_runs_at_every_eval_step_with_or_without_val_data() -> None:
+    seen: list[int] = []
+    cfg = TrainerConfig(max_steps=6, log_every=3, eval_every=2)
+    Trainer(LogisticTask(), cfg, make_data(16, 0), on_eval=lambda step, _t: seen.append(step)).fit()
+    assert seen == [2, 4, 6]
+
+
 def test_trainer_lower_is_better_selects_minimum(tmp_path: Path) -> None:
     trainer, _, _ = make_trainer(tmp_path, best_metric="accuracy", lower_is_better=True)
     result = trainer.fit()

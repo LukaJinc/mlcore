@@ -1,6 +1,6 @@
 # Status
 
-Last updated: 2026-12-02.
+Last updated: 2026-12-03.
 
 | Area | State |
 |---|---|
@@ -15,7 +15,8 @@ Last updated: 2026-12-02.
 | Docs: architecture, notebook workflow, 16 component pages, 7 ADRs, drift test | written |
 | CI workflow, pre-commit (incl. `nbstripout`) | written, never run |
 | `ml-template` repo (`~/PycharmProjects/ml-template`) | built; instantiated and run end to end (bootstrap script, 3 stages, starter notebook) |
-| Ops (ledger/budget/vast, narrative validator) | deferred; candidates in soamp `src/soamp/runs`, `analysis/narrative.py` |
+| `mlcore.runs` (extra `runs`): profile, budget caps, vast wrapper, W&B ledger/status/watcher, instance bootstrap + runner, data/code artifacts, analysis (facts, narrative validator, figures, deck) | built, tested with fakes and stub binaries; not yet run against real vast.ai/W&B from this package |
+| `core.Trainer`: `on_eval` hook | built, tested |
 
 ## Known limits
 

@@ -51,7 +51,7 @@ implement it, and nothing requires it to.
 
 ```python
 Trainer(task, config, train_data, *, val_data=None, evaluator=None,
-        checkpointer=None, loggers=())
+        checkpointer=None, loggers=(), on_eval=None)
 result: TrainResult = trainer.fit()
 ```
 
@@ -71,6 +71,8 @@ Behaviour worth knowing:
 - Step-based, not epoch-based. `train_data` must be re-iterable (a list or loader, not an
   iterator); it is cycled. A pass that yields no batches raises `TrainerError`.
 - `val_data` and `evaluator` come together or not at all; `best_metric` needs both.
+- `on_eval(step, task)` runs at every eval step, with or without `val_data`: use it to score the fit
+  and validation groups per epoch (learning curves) without writing a second loop.
 - A `best_metric` not produced by the evaluator raises at the first evaluation.
 - With a `Checkpointer`: best weights are saved on improvement, full state every
   `checkpoint_every`, and final weights at the end.
