@@ -4,7 +4,7 @@ from mlcore.runs.analysis.deck import build_spec, write_pdf, write_spec
 from mlcore.runs.analysis.facts import analyze
 from mlcore.runs.analysis.figures import FIGURES, render_all
 from mlcore.runs.analysis.narrative import validate_narrative
-from tests.runs_analysis.test_facts import FLAT, TH, _run
+from tests.runs_analysis.test_facts import DEF, FLAT, _run
 
 
 def _facts(**kw):
@@ -17,7 +17,7 @@ def _facts(**kw):
         ),
         _run("exp_b", val_mcc=FLAT, noise=0.02, n_params=500.0),
     ]
-    f, t = analyze(runs, baseline="exp_b", thresholds=TH, **kw)
+    f, t = analyze(runs, baseline="exp_b", definition=DEF, **kw)
     f["experiments"], f["input_hash"] = ["exp"], "abc12345"
     return f, t
 

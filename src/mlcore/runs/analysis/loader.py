@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from mlcore.runs.analysis.definition import AnalysisDefinition
 from mlcore.runs.analysis.facts import RunData
 from mlcore.runs.profile import ProjectProfile
 
@@ -58,7 +59,12 @@ def snapshots_from_rows(rows: pd.DataFrame, epoch: int) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def load_run(profile: ProjectProfile, run: Any, workdir: str | None = None) -> RunData:
+def load_run(
+    profile: ProjectProfile,
+    run: Any,
+    workdir: str | None = None,
+    definition: AnalysisDefinition | None = None,
+) -> RunData:
     workdir = workdir or tempfile.mkdtemp()
     prefix = profile.results_artifact_prefix
     art = next(a for a in run.logged_artifacts() if a.name.startswith(prefix))
@@ -74,7 +80,14 @@ def load_run(profile: ProjectProfile, run: Any, workdir: str | None = None) -> R
         )
         epochs = int(run.config.get("epochs") or run.config.get("max_iter") or 0) or 1
         snaps = snapshots_from_rows(pd.read_csv(os.path.join(path, csv)), epoch=epochs)
+    tables: dict[str, pd.DataFrame] = {}
+    for b in definition.breakdowns if definition else []:
+        # an older run may not have logged this table: the breakdown then simply skips it
+        if any(f.endswith(f"{b.table}.table.json") for f in os.listdir(path)):
+            t = art.get(b.table)
+            tables[b.name] = pd.DataFrame(t.data, columns=t.columns)
     return RunData(
+        breakdowns=tables,
         name=run.name,
         run_id=run.id,
         config=dict(run.config),
@@ -85,7 +98,12 @@ def load_run(profile: ProjectProfile, run: Any, workdir: str | None = None) -> R
 
 
 def load_group(
-    profile: ProjectProfile, api: Any, entity: str, group: str, workdir: str | None = None
+    profile: ProjectProfile,
+    api: Any,
+    entity: str,
+    group: str,
+    workdir: str | None = None,
+    definition: AnalysisDefinition | None = None,
 ) -> list[RunData]:
     runs = sorted(
         (
@@ -95,11 +113,16 @@ def load_group(
         ),
         key=lambda r: r.created_at,
     )
-    return [load_run(profile, r, workdir) for r in runs]
+    return [load_run(profile, r, workdir, definition) for r in runs]
 
 
 def load_named(
-    profile: ProjectProfile, api: Any, entity: str, name: str, workdir: str | None = None
+    profile: ProjectProfile,
+    api: Any,
+    entity: str,
+    name: str,
+    workdir: str | None = None,
+    definition: AnalysisDefinition | None = None,
 ) -> RunData | None:
     """A finished run by name from anywhere in the project (e.g. a reference baseline)."""
     hits = sorted(
@@ -110,4 +133,4 @@ def load_named(
         ),
         key=lambda r: r.created_at,
     )
-    return load_run(profile, hits[-1], workdir) if hits else None
+    return load_run(profile, hits[-1], workdir, definition) if hits else None

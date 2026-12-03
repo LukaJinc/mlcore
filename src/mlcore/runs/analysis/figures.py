@@ -21,7 +21,7 @@ import pandas as pd
 SURFACE, INK, INK2, GRID = "#fcfcfb", "#0b0b0b", "#52514e", "#e3e2de"
 SERIES = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"]
 MAX_SERIES = 6  # more lines than this stop being readable on a phone: show the best, say so
-FIGURES = {"ranking", "fit_vs_val", "curves"}
+FIGURES = {"ranking", "fit_vs_val", "curves"}  # a project's breakdowns add `<name>` figures
 SIZE = (10, 5.6)
 
 
@@ -38,6 +38,19 @@ def _style(ax) -> None:
 
 def _short(name: str, n: int = 26) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
+
+
+def _short_mid(name: str, n: int = 28) -> str:
+    """Cut from the middle so the distinguishing tail (a hash, a seed) survives."""
+    return name if len(name) <= n else name[: n - 9] + "…" + name[-8:]
+
+
+def _key_label(value: object) -> str:
+    """`Escherichia coli ATCC 25922` -> `E. coli 25922`; other values are shortened."""
+    t = str(value).split()
+    if len(t) >= 2 and t[0][:1].isupper() and t[1].islower():
+        return f"{t[0][0]}. {t[1]}" + (f" {t[-1]}" if len(t) > 2 else "")
+    return _short(str(value), 14)
 
 
 _CELL = re.compile(r"^(?P<exp>.+?)__(?P<arch>[a-z]+)__(?P<rep>.+?)__(?P<hash>[0-9a-f]{6})$")
@@ -67,7 +80,7 @@ def _labels(names: list[str]) -> dict[str, str]:
             else:
                 break
     out.update({n: n[len(pre) :] for n in rest})
-    return {n: _short(out[n], 28) for n in names}
+    return {n: _short_mid(out[n], 28) for n in names}
 
 
 def _colors(facts: dict) -> dict[str, str]:
@@ -75,6 +88,21 @@ def _colors(facts: dict) -> dict[str, str]:
     return {
         n: SERIES[i % len(SERIES)] for i, n in enumerate(sorted(r["name"] for r in facts["runs"]))
     }
+
+
+def _head(facts: dict) -> dict:
+    return facts.get("headline", {"metric": "mcc", "train": "fit", "eval": "val", "key": "val_mcc"})
+
+
+def _curve_metrics(facts: dict) -> list[dict]:
+    """The (at most two) distinct selection metrics drawn as curves, with their direction."""
+    seen: dict[str, dict] = {}
+    for s in facts.get("selection") or [
+        {"metric": "loss", "lower_is_better": True},
+        {"metric": "mcc", "lower_is_better": False},
+    ]:
+        seen.setdefault(s["metric"], s)
+    return list(seen.values())[:2]
 
 
 def _ranked(facts: dict) -> list[str]:
@@ -89,8 +117,9 @@ def ranking(facts: dict, path: Path) -> Path:
     ax.grid(axis="y", visible=False)
     ax.grid(axis="x", color=GRID, linewidth=0.8)
     y = range(len(order))
-    means = [runs[n]["last"]["val_mcc"]["mean"] for n in order]
-    stds = [runs[n]["last"]["val_mcc"]["std"] or 0 for n in order]
+    hk = _head(facts)["key"]
+    means = [runs[n]["last"][hk]["mean"] for n in order]
+    stds = [runs[n]["last"][hk]["std"] or 0 for n in order]
     ax.barh(
         list(y),
         means,
@@ -109,8 +138,13 @@ def ranking(facts: dict, path: Path) -> Path:
         fontsize=13,
     )
     ax.invert_yaxis()
-    ax.set_xlabel("validation MCC, mean ± std over folds (final epoch)", color=INK2, fontsize=14)
-    ax.set_title("Ranking by consensus of val loss, MCC and F1", color=INK, fontsize=17, loc="left")
+    h = _head(facts)
+    ax.set_xlabel(
+        f"{h['eval']} {h['metric']}, mean ± std over folds (final epoch)", color=INK2, fontsize=14
+    )
+    ax.set_title(
+        "Ranking by consensus of the selection metrics", color=INK, fontsize=17, loc="left"
+    )
     fig.tight_layout()
     fig.savefig(path, facecolor=SURFACE)
     plt.close(fig)
@@ -124,11 +158,18 @@ def fit_vs_val(facts: dict, path: Path) -> Path:
     _style(ax)
     w = 0.38
     xs = range(len(order))
-    fit = [runs[n]["last"]["fit_mcc"]["mean"] for n in order]
-    val = [runs[n]["last"]["val_mcc"]["mean"] for n in order]
-    ax.bar([x - w / 2 - 0.01 for x in xs], fit, w, color=SERIES[0], label="fit (train folds)")
+    h = _head(facts)
+    fit = [runs[n]["last"][f"{h['train']}_{h['metric']}"]["mean"] for n in order]
+    val = [runs[n]["last"][h["key"]]["mean"] for n in order]
     ax.bar(
-        [x + w / 2 + 0.01 for x in xs], val, w, color=SERIES[1], label="validation (held-out fold)"
+        [x - w / 2 - 0.01 for x in xs], fit, w, color=SERIES[0], label=f"{h['train']} (train folds)"
+    )
+    ax.bar(
+        [x + w / 2 + 0.01 for x in xs],
+        val,
+        w,
+        color=SERIES[1],
+        label=f"{h['eval']} (held-out fold)",
     )
     for x, f, v in zip(xs, fit, val):
         ax.text(x - w / 2 - 0.01, f + 0.01, f"{f:.2f}", ha="center", color=INK, fontsize=12)
@@ -137,9 +178,13 @@ def fit_vs_val(facts: dict, path: Path) -> Path:
     ax.set_xticks(
         list(xs), [lab[n] for n in order], rotation=25, ha="right", color=INK, fontsize=12
     )
-    ax.set_ylabel("MCC (final epoch)", color=INK2, fontsize=14)
+    ax.set_ylabel(f"{h['metric']} (final epoch)", color=INK2, fontsize=14)
     ax.set_title(
-        "Fit vs validation: the gap is overfitting", color=INK, fontsize=17, loc="left", pad=34
+        f"{h['train']} vs {h['eval']}: the gap is overfitting",
+        color=INK,
+        fontsize=17,
+        loc="left",
+        pad=34,
     )
     ax.legend(
         frameon=False,
@@ -161,11 +206,15 @@ def curves(facts: dict, tidy: pd.DataFrame, path: Path) -> Path:
     shown = _ranked(facts)[:MAX_SERIES]
     lab = _labels(sorted(shown))
     fig, axes = plt.subplots(1, 2, figsize=SIZE, dpi=150, facecolor=SURFACE, sharex=True)
-    for ax, metric, label in zip(axes, ("loss", "mcc"), ("validation loss", "validation MCC")):
+    h = _head(facts)
+    cm = _curve_metrics(facts)
+    for ax, metric, label in zip(
+        axes, [c["metric"] for c in cm], [f"{h['eval']} {c['metric']}" for c in cm]
+    ):
         _style(ax)
         for n in sorted(shown):
             s = tidy[
-                (tidy.run == n) & (tidy.eval_group == "val") & (tidy.metric == metric)
+                (tidy.run == n) & (tidy.eval_group == h["eval"]) & (tidy.metric == metric)
             ].sort_values("epoch")
             if len(s) > 1:
                 ax.plot(s["epoch"], s["mean"], color=col[n], linewidth=2, label=lab[n])
@@ -184,10 +233,52 @@ def curves(facts: dict, tidy: pd.DataFrame, path: Path) -> Path:
     return path
 
 
+def breakdown_heatmap(facts: dict, name: str, path: Path) -> Path:
+    """Heat map of the headline metric (mean over folds): ranked runs (rows) x key values (columns)."""
+    bd, h = facts["breakdowns"][name], _head(facts)
+    order = [n for n in _ranked(facts) if n in bd["runs"]][:10]
+    cols = bd["values"]
+    data = [
+        [(bd["runs"][n].get(c, {}).get(h["metric"]) or {}).get("mean") for c in cols] for n in order
+    ]
+    fig, ax = plt.subplots(figsize=SIZE, dpi=150, facecolor=SURFACE)
+    ax.set_facecolor(SURFACE)
+    vals = [v for row in data for v in row if v is not None]
+    lo, hi = (min(vals), max(vals)) if vals else (0.0, 1.0)
+    ax.imshow(
+        [[v if v is not None else float("nan") for v in row] for row in data],
+        cmap="Blues", vmin=min(lo, 0.0), vmax=max(hi, 0.01), aspect="auto",
+    )  # fmt: skip
+    for i, row in enumerate(data):
+        for j, v in enumerate(row):
+            if v is not None:
+                ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=13,
+                        color="white" if v > (lo + hi) / 2 else INK)  # fmt: skip
+    lab = _labels(order)
+    ax.set_yticks(range(len(order)), [lab[n] for n in order], color=INK, fontsize=12)
+    ax.set_xticks(range(len(cols)), [_key_label(c) for c in cols],
+                  color=INK, fontsize=12, rotation=30, ha="right")  # fmt: skip
+    ax.set_title(
+        f"{h['eval']} {h['metric']} per {name} (mean over folds)",
+        color=INK,
+        fontsize=17,
+        loc="left",
+    )
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, facecolor=SURFACE)
+    plt.close(fig)
+    return path
+
+
 def render_all(facts: dict, tidy: pd.DataFrame, out_dir: Path) -> dict[str, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
-    return {
+    out = {
         "ranking": ranking(facts, out_dir / "ranking.png"),
         "fit_vs_val": fit_vs_val(facts, out_dir / "fit_vs_val.png"),
         "curves": curves(facts, tidy, out_dir / "curves.png"),
     }
+    for name in facts.get("breakdowns", {}):
+        out[name] = breakdown_heatmap(facts, name, out_dir / f"{name}.png")
+    return out

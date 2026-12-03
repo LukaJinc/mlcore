@@ -18,7 +18,7 @@ import matplotlib.image as mpimg
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
-from mlcore.runs.analysis.figures import INK, INK2, SURFACE
+from mlcore.runs.analysis.figures import INK, INK2, SURFACE, _curve_metrics
 from mlcore.runs.analysis.narrative import Narrative
 
 
@@ -49,15 +49,17 @@ def build_spec(facts: dict, narrative: Narrative | None) -> list[Slide]:
     )
     slides.append(Slide(title, summary))
 
+    head = facts.get("headline", {"metric": "mcc", "train": "fit", "eval": "val", "key": "val_mcc"})
+    sel = ", ".join(s["name"].replace("_", " ") for s in facts.get("selection", []))
     if ranking:
         best = ranking[0]["run"]
         slides.append(
             Slide(
                 "Ranking",
                 [
-                    f"Best by consensus: {_short(best)} (val MCC {runs[best]['last']['val_mcc']['mean']})",
+                    f"Best by consensus: {_short(best)} ({head['eval']} {head['metric']} {runs[best]['last'][head['key']]['mean']})",
                     f"Baseline: {_short(facts.get('baseline') or '-')}",
-                    f"{facts['n_runs']} runs, each ranked on val loss, val MCC and val F1 at its own final epoch",
+                    f"{facts['n_runs']} runs, each ranked on {sel or 'the declared selection metrics'} at its own final epoch",
                 ],
                 "ranking.png",
             )
@@ -65,20 +67,40 @@ def build_spec(facts: dict, narrative: Narrative | None) -> list[Slide]:
     for s in narrative.slides if narrative else []:
         slides.append(Slide(s.title, list(s.bullets), f"{s.figure}.png" if s.figure else None))
     if ranking:
+        title = (
+            "Fit vs validation"
+            if (head["train"], head["eval"]) == ("fit", "val")
+            else f"{head['train']} vs {head['eval']}"
+        )
         slides.append(
             Slide(
-                "Fit vs validation",
-                ["Large gaps between fit and validation MCC mean overfitting."],
+                title,
+                [
+                    f"Large gaps between {head['train']} and {head['eval']} {head['metric']} mean overfitting."
+                ],
                 "fit_vs_val.png",
             )
         )
         slides.append(
             Slide(
                 "Training curves",
-                ["Validation loss and MCC per epoch (boosting round for trees)."],
+                [
+                    f"{head['eval']} {', '.join(c['metric'] for c in _curve_metrics(facts))} per epoch (boosting round for trees)."
+                ],
                 "curves.png",
             )
         )
+    for name, bd in facts.get("breakdowns", {}).items():
+        hm = head["metric"]
+        lines = [
+            f"{_short(str(v), 26)}: best {_short(b['run'], 30)} ({head['eval']} {hm} {b[hm]})"
+            for v, b in list(bd["best_per_value"].items())[:8]
+        ]
+        if bd["values_where_pooled_best_loses"]:
+            lines.append(
+                f"the overall best run is not best on: {', '.join(bd['values_where_pooled_best_loses'][:4])}"
+            )
+        slides.append(Slide(f"Per {name}", lines or ["no per-value results"], f"{name}.png"))
 
     cmp_lines = []
     for v in facts.get("vs_baseline", [])[:6]:

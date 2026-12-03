@@ -2,7 +2,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mlcore.runs.analysis.facts import FlagThresholds, RunData, analyze, facts_hash, tidy
+from mlcore.runs.analysis.definition import AnalysisDefinition
+from mlcore.runs.analysis.facts import RunData, analyze, facts_hash, tidy
 
 EPOCHS = [2, 4, 6, 8, 10]
 
@@ -75,14 +76,7 @@ def _run(
 
 
 FLAT = [0.30] * 5
-TH = FlagThresholds(
-    fit_val_mcc_gap=0.25,
-    val_loss_late_ratio=1.10,
-    f1_drift_min_gain=0.05,
-    matched_f1_max_gain=0.02,
-    fold_noise_mcc_std=0.05,
-    param_outlier_ratio=10.0,
-)
+DEF = AnalysisDefinition.classification_default()  # the thresholds these tests were written against
 
 
 def _kinds(facts, run):
@@ -103,7 +97,7 @@ def test_ranking_orders_by_consensus_of_loss_mcc_f1():
         val_f1=[0.7, 0.75, 0.8, 0.8, 0.8],
     )
     bad = _run("bad", val_mcc=FLAT, val_loss=[0.6] * 5, val_f1=[0.6] * 5)
-    f, _ = analyze([bad, good], thresholds=TH)
+    f, _ = analyze([bad, good], definition=DEF)
     assert [r["run"] for r in f["ranking"]] == ["good", "bad"]
     assert f["ranking"][0]["rank_val_mcc"] == 1 and f["ranking"][0]["consensus"] == 1.0
 
@@ -111,14 +105,14 @@ def test_ranking_orders_by_consensus_of_loss_mcc_f1():
 def test_overfit_gap_flag_only_above_threshold():
     over = _run("over", val_mcc=FLAT, fit_mcc=[0.7] * 5)
     ok = _run("ok", val_mcc=FLAT, fit_mcc=[0.4] * 5)
-    f, _ = analyze([over, ok], thresholds=TH)
+    f, _ = analyze([over, ok], definition=DEF)
     assert "overfit_gap" in _kinds(f, "over") and "overfit_gap" not in _kinds(f, "ok")
 
 
 def test_val_loss_rises_flag():
     rising = _run("rise", val_mcc=FLAT, val_loss=[0.50, 0.40, 0.45, 0.55, 0.65])
     flat = _run("flat", val_mcc=FLAT, val_loss=[0.50, 0.49, 0.48, 0.47, 0.46])
-    f, _ = analyze([rising, flat], thresholds=TH)
+    f, _ = analyze([rising, flat], definition=DEF)
     assert "val_loss_rises" in _kinds(f, "rise") and "val_loss_rises" not in _kinds(f, "flat")
 
 
@@ -135,7 +129,7 @@ def test_calibration_drift_flag_needs_f1_up_with_matched_flat():
         val_f1=[0.60, 0.65, 0.70, 0.74, 0.78],
         val_f1m=[0.60, 0.65, 0.70, 0.74, 0.78],
     )
-    f, _ = analyze([drift, learn], thresholds=TH)
+    f, _ = analyze([drift, learn], definition=DEF)
     assert "calibration_drift" in _kinds(f, "drift") and "calibration_drift" not in _kinds(
         f, "learn"
     )
@@ -144,7 +138,7 @@ def test_calibration_drift_flag_needs_f1_up_with_matched_flat():
 def test_mixed_class_weighting_excludes_loss_from_ranking_and_warns():
     a = _run("a", val_mcc=FLAT, val_loss=[0.3] * 5, cb="auto")
     b = _run("b", val_mcc=[0.35] * 5, val_loss=[0.9] * 5, cb="none")
-    f, _ = analyze([a, b], thresholds=TH)
+    f, _ = analyze([a, b], definition=DEF)
     assert {g["id"] for g in f["global_flags"]} >= {"mixed_class_weighting", "single_seed"}
     assert all(r["rank_val_loss"] is None for r in f["ranking"])
     assert f["ranking"][0]["run"] == "b"  # decided by MCC/F1 only
@@ -154,7 +148,7 @@ def test_paired_comparison_tie_vs_better_uses_fold_noise():
     base = _run("base", val_mcc=FLAT, noise=0.05)
     tie = _run("tie", val_mcc=[0.31] * 5, noise=0.05)  # +0.01 << fold std 0.07
     better = _run("better", val_mcc=[0.45] * 5, noise=0.05)  # +0.15 >> fold std
-    f, _ = analyze([base, tie, better], baseline="base", thresholds=TH)
+    f, _ = analyze([base, tie, better], baseline="base", definition=DEF)
     v = {x["run"]: x["delta_mcc"] for x in f["vs_baseline"]}
     assert v["tie"]["verdict"] == "tie" and v["better"]["verdict"] == "better"
     assert v["better"]["folds_better"] == 5 and v["better"]["n_folds"] == 5
@@ -164,7 +158,7 @@ def test_missing_baseline_falls_back_to_best_run_and_failed_cells_become_flags()
     f, _ = analyze(
         [_run("a", val_mcc=FLAT), _run("b", val_mcc=[0.4] * 5)],
         baseline="not-there",
-        thresholds=TH,
+        definition=DEF,
         failed_cells=[{"cell": "c9", "state": "crashed", "detail": "rc=1"}],
     )
     assert f["baseline"] == "b"
@@ -173,8 +167,8 @@ def test_missing_baseline_falls_back_to_best_run_and_failed_cells_become_flags()
 
 def test_facts_are_deterministic():
     runs = lambda: [_run("a", val_mcc=FLAT, noise=0.02), _run("b", val_mcc=[0.4] * 5)]
-    assert facts_hash(analyze(runs(), thresholds=TH)[0]) == facts_hash(
-        analyze(runs(), thresholds=TH)[0]
+    assert facts_hash(analyze(runs(), definition=DEF)[0]) == facts_hash(
+        analyze(runs(), definition=DEF)[0]
     )
 
 
@@ -185,7 +179,7 @@ def test_param_outlier_is_informational():
             _run("b", val_mcc=FLAT, n_params=120),
             _run("big", val_mcc=FLAT, n_params=100000),
         ],
-        thresholds=TH,
+        definition=DEF,
     )
     assert "param_outlier" in _kinds(f, "big") and "param_outlier" not in _kinds(f, "a")
 
@@ -194,7 +188,7 @@ def test_tied_values_share_a_rank_independent_of_input_order():
     a = _run("a", val_mcc=FLAT)
     b = _run("b", val_mcc=FLAT)
     for runs in ([a, b], [b, a]):
-        f, _ = analyze(runs, thresholds=TH)
+        f, _ = analyze(runs, definition=DEF)
         assert {r["run"]: r["rank_val_mcc"] for r in f["ranking"]} == {"a": 1, "b": 1}
 
 

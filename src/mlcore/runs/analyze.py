@@ -19,7 +19,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from mlcore.runs.analysis.facts import analyze, load_thresholds
+from mlcore.runs.analysis.definition import AnalysisDefinition
+from mlcore.runs.analysis.facts import analyze
 from mlcore.runs.analysis.loader import load_group, load_named
 from mlcore.runs.cli import load_env
 from mlcore.runs.ledger import Manifest, WandbLedgerBackend
@@ -82,7 +83,7 @@ def main(argv: list[str] | None = None, default_baseline: str | None = None) -> 
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     ap.add_argument("--profile", default="config/runs/profile.yaml")
-    ap.add_argument("--flags", default="config/analysis/flags.yaml")
+    ap.add_argument("--definition", default="config/analysis/definition.yaml")
     ap.add_argument("--experiment", action="append", required=True)
     ap.add_argument(
         "--baseline-run",
@@ -99,9 +100,10 @@ def main(argv: list[str] | None = None, default_baseline: str | None = None) -> 
     api = wandb.Api()
     entity = os.environ.get("WANDB_ENTITY") or api.default_entity
     now = datetime.now(UTC)
+    definition = AnalysisDefinition.load(args.definition, root)
     runs = []
     for exp in args.experiment:
-        got = load_group(profile, api, entity, exp)
+        got = load_group(profile, api, entity, exp, definition=definition)
         log.info("%s: %d finished run(s)", exp, len(got))
         runs += got
     if not runs:
@@ -109,7 +111,7 @@ def main(argv: list[str] | None = None, default_baseline: str | None = None) -> 
         return 1
     exp_runs = list(runs)  # the experiment's own runs: what the idempotency hash covers
     if args.baseline_run and args.baseline_run not in {r.name for r in runs}:
-        ref = load_named(profile, api, entity, args.baseline_run)
+        ref = load_named(profile, api, entity, args.baseline_run, definition=definition)
         if ref is not None:
             log.info("added reference baseline run %s", ref.name)
             runs.append(ref)
@@ -117,7 +119,7 @@ def main(argv: list[str] | None = None, default_baseline: str | None = None) -> 
     failed = [c for e in args.experiment for c in failed_cells(profile, e, finished, entity, now)]
 
     facts, tidy_df = analyze(
-        runs, baseline=args.baseline_run, thresholds=load_thresholds(args.flags, root),
+        runs, baseline=args.baseline_run, definition=definition,
         failed_cells=failed,
     )  # fmt: skip
     facts["experiments"] = args.experiment
@@ -134,6 +136,7 @@ def main(argv: list[str] | None = None, default_baseline: str | None = None) -> 
     tidy_df.to_csv(out / "metrics.csv", index=False)
     (out / "facts.json").write_text(json.dumps(facts, indent=2, default=str))
     log.info("ranking: %s", [(r["run"], r["consensus"]) for r in facts["ranking"]])
+    log.info("breakdowns: %s", sorted(facts["breakdowns"]))
     log.info("flags: %d run-level, %d global", len(facts["flags"]), len(facts["global_flags"]))
     print(out)  # noqa: T201
     return 0

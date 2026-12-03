@@ -137,7 +137,9 @@ def main(
     npath = args.narrative or (d / "narrative.json")
     if npath.is_file():
         raw = json.loads(npath.read_text())
-        narrative, problems = validate_narrative(raw, facts, FIGURES, validate_request)
+        narrative, problems = validate_narrative(
+            raw, facts, FIGURES | set(facts.get("breakdowns", {})), validate_request
+        )
         if problems:
             print("NARRATIVE REJECTED:\n  - " + "\n  - ".join(problems))  # noqa: T201
             return 2
